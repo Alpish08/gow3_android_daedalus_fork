@@ -34,9 +34,9 @@ namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
 // Uniform buffers change the SPIR-V, BufferSpecialization and the descriptor layout, so the
 // GOW3_UBO level is part of every version (switching it never loads mismatched cache entries).
-static const u32 ShaderBinaryVersion = 8u + 16u * u32(Shader::UniformBufferLevel());
-static const u32 ShaderMetaVersion = 8u + 16u * u32(Shader::UniformBufferLevel());
-static const u32 PipelineKeyVersion = 6u + 16u * u32(Shader::UniformBufferLevel());
+static const u32 ShaderBinaryVersion = 9u + 16u * u32(Shader::UniformBufferLevel());
+static const u32 ShaderMetaVersion = 9u + 16u * u32(Shader::UniformBufferLevel());
+static const u32 PipelineKeyVersion = 7u + 16u * u32(Shader::UniformBufferLevel());
 } // namespace Serialization
 
 namespace Vulkan {
