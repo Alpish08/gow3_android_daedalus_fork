@@ -1,4 +1,4 @@
-# Performance fork (2.1.8-bionic-perf.1)
+# Performance fork (2.1.8-bionic-perf.2)
 
 A fork of [erickmendes22/gow3_android_daedalus_fork](https://github.com/erickmendes22/gow3_android_daedalus_fork)
 2.1.8-bionic with GPU performance work and two visual fixes.
@@ -25,8 +25,10 @@ Other devices and drivers are untested. Results will differ.
 1. **Uniform buffers for small read-only shader data** (`GOW3_UBO`, default on). The renderer
    declared every guest buffer as a storage buffer, so Turnip fetched per-vertex light data with
    `isam` loads and stalls. Read-only U32/F32 buffers of vertex and fragment shaders are now
-   uniform buffers, sized per shader variant to the bound size (power of two, 256 B to 64 KB), so
-   the driver can place them in the constant file. This is the main gain (about +33% in heavy
+   uniform buffers, declared as 4 KB (buffers up to 4 KB) or 64 KB (larger), so the driver can
+   place them in the constant file. (perf and perf.1 used power-of-two size classes, which created
+   many identical shader variants, overfilled the shader cache and stopped the driver pipeline
+   cache from saving, so pipelines were recompiled on every launch. Fixed in perf.2.) This is the main gain (about +33% in heavy
    rooms). `GOW3_UBO=0` disables it, `1` limits it to vertex shaders.
    Code: `gpu/shadps4/shader_recompiler/info.h` (`UseUniformBuffer`), `specialization.h`,
    `spirv_emit_context.cpp`, `vk_graphics_pipeline.cpp`, `vk_rasterizer.cpp`; the pipeline cache
