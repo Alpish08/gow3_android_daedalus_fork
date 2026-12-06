@@ -281,13 +281,11 @@ inline int UniformBufferLevel() {
 /// reports 65536).
 constexpr u32 MaxUniformBufferBytes = 65536;
 
-/// log2 of the declared size for a bound size: the next power of two, at least 256 bytes.
+/// log2 of the declared size for a bound size. Only two classes: 4 KiB for the usual small
+/// constant blocks and 64 KiB for anything larger. Finer classes made one program compile a new,
+/// otherwise identical variant every time a buffer crossed a power of two.
 inline u32 UniformBufferSizeLog2(u64 size) {
-    u32 log2 = 8;
-    while (log2 < 16 && (u64{1} << log2) < size) {
-        ++log2;
-    }
-    return log2;
+    return size <= 4096 ? 12 : 16;
 }
 
 inline bool UseUniformBuffer(const Info& info, const BufferResource& desc) {

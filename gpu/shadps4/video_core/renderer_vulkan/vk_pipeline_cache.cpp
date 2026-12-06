@@ -1304,6 +1304,81 @@ vk::ShaderModule PipelineCache::CompileModule(Shader::Info& info, Shader::Runtim
     return module;
 }
 
+// fork (diagnostic): GOW3_PERM_LOG=1 names the key parts that differ when a program gets a new
+// permutation, to find keys that change without changing the generated shader.
+static std::string DiffSpec(const Shader::StageSpecialization& a,
+                            const Shader::StageSpecialization& b) {
+    std::string out;
+    const auto add = [&](const std::string& s) { out += s; out += ' '; };
+    if (a.vs_attribs != b.vs_attribs) add("vs_attribs");
+    if (a.fetch_shader_data != b.fetch_shader_data) add("fetch");
+    if (a.fmasks != b.fmasks) add("fmasks");
+    if (a.start != b.start) add("start");
+    if (a.bitset != b.bitset) add("bitset");
+    const auto& ra = a.runtime_info;
+    const auto& rb = b.runtime_info;
+    if (!(ra.props == rb.props)) add("props");
+    if (!ra.HasSameSwInfo(rb.sw)) add("sw_info");
+    if (ra.hw_stage == Shader::HwStage::Fragment) {
+        const auto& fa = ra.hw.fs;
+        const auto& fb = rb.hw.fs;
+        for (size_t i = 0; i < fa.color_buffers.size(); ++i) {
+            const auto& x = fa.color_buffers[i];
+            const auto& y = fb.color_buffers[i];
+            if (x.data_format != y.data_format) add(fmt::format("cb{}.data_format", i));
+            if (x.num_format != y.num_format) add(fmt::format("cb{}.num_format", i));
+            if (x.num_conversion != y.num_conversion) add(fmt::format("cb{}.num_conversion", i));
+            if (x.export_format != y.export_format) add(fmt::format("cb{}.export_format", i));
+            if (x.blend_self_scale != y.blend_self_scale) add(fmt::format("cb{}.blend_self_scale", i));
+            if (!(x.swizzle == y.swizzle)) add(fmt::format("cb{}.swizzle", i));
+        }
+        if (!(fa.en_flags == fb.en_flags)) add("fs.en_flags");
+        if (!(fa.addr_flags == fb.addr_flags)) add("fs.addr_flags");
+        if (fa.num_inputs != fb.num_inputs) add("fs.num_inputs");
+        if (fa.z_export_format != fb.z_export_format) add("fs.z_export");
+        if (fa.num_samples != fb.num_samples) add("fs.num_samples");
+        if (fa.mrtz_mask != fb.mrtz_mask) add("fs.mrtz_mask");
+        if (fa.front_face_all_bits != fb.front_face_all_bits) add("fs.front_face");
+        if (fa.dual_source_blending != fb.dual_source_blending) add("fs.dual_source");
+        if (fa.motion_vectors != fb.motion_vectors) add("fs.motion");
+        for (u32 i = 0; i < std::min(fa.num_inputs, 32u); ++i)
+            if (!(fa.inputs[i] == fb.inputs[i])) { add(fmt::format("fs.input{}", i)); break; }
+    } else if (!ra.HasSameHwInfo(rb.hw)) {
+        add("hw_info");
+    }
+    for (size_t i = 0; i < std::min(a.buffers.size(), b.buffers.size()); ++i) {
+        const auto& x = a.buffers[i];
+        const auto& y = b.buffers[i];
+        if (x.stride != y.stride) add(fmt::format("buf{}.stride({}/{})", i, u32(x.stride), u32(y.stride)));
+        if (x.is_formatted != y.is_formatted) add(fmt::format("buf{}.formatted", i));
+        if (x.swizzle_enable != y.swizzle_enable) add(fmt::format("buf{}.swizzle", i));
+        if (x.ubo_size_log2 != y.ubo_size_log2) add(fmt::format("buf{}.ubo_size({}/{})", i, x.ubo_size_log2, y.ubo_size_log2));
+        if (x.is_formatted && (x.data_format != y.data_format || x.num_format != y.num_format))
+            add(fmt::format("buf{}.format", i));
+        if (x.is_formatted && !(x.dst_select == y.dst_select)) add(fmt::format("buf{}.dst_select", i));
+        if (x.swizzle_enable && (x.index_stride != y.index_stride || x.element_size != y.element_size))
+            add(fmt::format("buf{}.swizzle_params", i));
+    }
+    for (size_t i = 0; i < std::min(a.images.size(), b.images.size()); ++i) {
+        const auto& x = a.images[i];
+        const auto& y = b.images[i];
+        if (x.type != y.type) add(fmt::format("img{}.type", i));
+        if (x.is_integer != y.is_integer) add(fmt::format("img{}.integer", i));
+        if (x.is_storage != y.is_storage) add(fmt::format("img{}.storage", i));
+        if (x.is_cube != y.is_cube) add(fmt::format("img{}.cube", i));
+        if (x.is_srgb != y.is_srgb) add(fmt::format("img{}.srgb", i));
+        if (!(x.dst_select == y.dst_select)) add(fmt::format("img{}.dst_select", i));
+        if (!(x.num_conversion == y.num_conversion)) add(fmt::format("img{}.num_conversion", i));
+        if (x.num_bindings != y.num_bindings) add(fmt::format("img{}.num_bindings", i));
+    }
+    for (size_t i = 0; i < std::min(a.samplers.size(), b.samplers.size()); ++i)
+        if (!(a.samplers[i] == b.samplers[i])) add(fmt::format("smp{}", i));
+    if (a.buffers.size() != b.buffers.size() || a.images.size() != b.images.size())
+        add("resource_count");
+    return out.empty() ? std::string("(none found)") : out;
+}
+
+
 PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage hw_stage,
                                                 SwStage sw_stage,
                                                 const Shader::ShaderParams& params,
@@ -1428,6 +1503,20 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
         if (program->pending || std::ranges::find(program->failed_permutations, spec) !=
                                     program->failed_permutations.end()) {
             return {};
+        }
+        static const bool perm_log = [] {
+            const char* env = std::getenv("GOW3_PERM_LOG");
+            return env && env[0] == '1';
+        }();
+        if (perm_log && !program->modules.empty()) {
+            const size_t n = program->modules.size();
+            if (n < 8 || (n & (n - 1)) == 0 || n % 1000 == 0) {
+                const auto& last = program->modules[std::min(program->last_used, n - 1)].spec;
+                std::printf("fork: perm pgm=%016llx stage=%u n=%zu vs0: %s| vs_last: %s\n",
+                            static_cast<unsigned long long>(info.pgm_hash), u32(info.hw_stage), n,
+                            DiffSpec(spec, program->modules[0].spec).c_str(),
+                            DiffSpec(spec, last).c_str());
+            }
         }
         if (compile_async) {
             QueueShader(*program, hw_stage, sw_stage, params, runtime_info, binding, perm_idx, false,

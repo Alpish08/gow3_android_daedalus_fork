@@ -35,11 +35,11 @@ namespace Serialization {
 // fork: uniform buffers change the SPIR-V, BufferSpecialization and the descriptor layout, so the
 // GOW3_UBO level is part of every version (switching it never loads mismatched cache entries).
 static const u32 ShaderBinaryVersion =
-    8u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
+    9u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
 static const u32 ShaderMetaVersion =
-    8u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
+    9u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
 static const u32 PipelineKeyVersion =
-    6u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
+    7u + 16u * u32(Shader::UniformBufferLevel()) + (AmdGpu::ForceSingleSample() ? 256u : 0u);
 } // namespace Serialization
 
 namespace Vulkan {
